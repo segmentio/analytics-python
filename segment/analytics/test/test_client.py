@@ -274,6 +274,12 @@ class TestClient(unittest.TestCase):
         self.assertTrue(client.queue.empty())
         self.assertTrue(success)
 
+    def test_synchronous_shutdown(self):
+        client = Client("testsecret", sync_mode=True, send=False)
+
+        client.shutdown()
+        client.join()
+
     def test_overflow(self):
         client = Client("testsecret", max_queue_size=1)
         # Ensure consumer thread is no longer uploading
