@@ -185,7 +185,9 @@ class OauthManager(object):
                     return
 
                 self.error = APIError(response.status_code, payload["error"], payload["error_description"])
-            except ValueError:
+            except (ValueError, KeyError, TypeError, AttributeError):
+                # "error_description" is optional, and the body may not be an object. An
+                # exception escaping here would kill this thread and hang get_token().
                 self.error = APIError(response.status_code, "unknown", response.text)
             self.log.error("OAuth token request error was unrecoverable, possibly due to configuration: {}".format(self.error))
             return
@@ -199,7 +201,7 @@ class OauthManager(object):
             try:
                 payload = response.json()
                 self.error = APIError(response.status_code, payload["error"], payload["error_description"])
-            except ValueError:
+            except (ValueError, KeyError, TypeError):
                 self.error = APIError(response.status_code, "unknown", response.text)
             self.log.error("OAuth token request error after {} attempts: {}".format(self.retry_count, self.error))
 

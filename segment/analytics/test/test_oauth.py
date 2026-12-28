@@ -1,5 +1,6 @@
 import os
 import sys
+import threading
 import time
 import unittest
 from datetime import datetime
@@ -70,6 +71,12 @@ def mocked_requests_get(*args, **kwargs):
         else:  # return the number of errors if set above 0
             mocked_requests_get.error_count = -1
             return MockResponse({"json_data": {"access_token": "test_token", "expires_in": 4000}}, 200)
+    elif kwargs["url"] == "http://127.0.0.1:401/token":
+        return MockResponse({"text": '{"error": "invalid_client"}', "json_data": {"error": "invalid_client"}}, 401)
+    elif kwargs["url"] == "http://127.0.0.1:415/token":
+        return MockResponse({"text": '["nah"]', "json_data": ["nah"]}, 415)
+    elif kwargs["url"] == "http://127.0.0.1:503/token":
+        return MockResponse({"reason": "test_reason", "text": '{"message": "nah"}', "json_data": {"message": "nah"}}, 503)
     elif kwargs["url"] == "https://api.segment.io/v1/batch":
         return MockResponse({}, 200)
     print("Unhandled mock URL")
@@ -107,6 +114,26 @@ class TestOauthManager(unittest.TestCase):
         self.assertTrue(manager.thread.is_alive)
         self.assertEqual(mock_post.call_count, 3)
         manager.thread.cancel()
+
+    @mock.patch.object(requests.Session, "post", side_effect=mocked_requests_get)
+    def test_oauth_fail_with_incomplete_error_body(self, mock_post):
+        for status, text in ((401, '{"error": "invalid_client"}'), (415, '["nah"]'), (503, '{"message": "nah"}')):
+            with self.subTest(status=status):
+                manager = segment.analytics.oauth_manager.OauthManager("id", privatekey, "keyid", f"http://127.0.0.1:{status}")
+                errors = []
+
+                def get_token():
+                    try:
+                        manager.get_token()
+                    except Exception as e:
+                        errors.append(e)
+
+                # get_token() never returned when the poller thread died, so call it off the main thread
+                caller = threading.Thread(target=get_token, daemon=True)
+                caller.start()
+                caller.join(5)
+                manager.thread.cancel()
+                self.assertEqual([(e.status, e.message) for e in errors], [(status, text)])
 
     @mock.patch.object(requests.Session, "post", side_effect=mocked_requests_get)
     @mock.patch("time.sleep", spec=time.sleep)  # 429 uses sleep so it won't be interrupted
