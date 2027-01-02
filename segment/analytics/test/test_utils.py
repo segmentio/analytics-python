@@ -50,6 +50,14 @@ class TestUtils(unittest.TestCase):
         }
         self.assertEqual(dict_with_dates, utils.clean(dict_with_dates))
 
+    def test_coerce_unicode(self):
+        self.assertEqual("woo", utils._coerce_unicode(b"woo"))
+
+        # objects that cannot be decoded should be logged and skipped rather than
+        # raising a TypeError from the error handling path itself
+        with self.assertLogs("segment", level="WARNING"):
+            self.assertIsNone(utils._coerce_unicode(object()))
+
     @classmethod
     def test_bytes(cls):
         item = bytes(10)
